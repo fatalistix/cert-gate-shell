@@ -196,7 +196,8 @@ prompt_for_selection() {
 
     [ "$count" -gt 0 ] 2>/dev/null || die "no options found"
 
-    awk '{ printf "%d) %s\n", NR, $0 }' "$list_file" >&2
+    number_width=${#count}
+    awk -v width="$number_width" '{ printf "%*d) %s\n", width, NR, $0 }' "$list_file" >&2
 
     while :; do
         printf '%s [1-%s]: ' "$prompt" "$count" >&2
@@ -253,7 +254,7 @@ select_public_key() {
         if is_ssh_public_key_file "$candidate"; then
             printf '%s\n' "$candidate"
         fi
-    done > "$KEY_LIST_FILE"
+    done | sort > "$KEY_LIST_FILE"
 
     count=$(line_count "$KEY_LIST_FILE")
     [ "$count" -gt 0 ] 2>/dev/null || die "no SSH public keys found in: $input_path"
@@ -358,6 +359,7 @@ need_cmd curl
 need_cmd find
 need_cmd awk
 need_cmd sed
+need_cmd sort
 need_cmd tr
 need_cmd wc
 need_cmd mkdir
