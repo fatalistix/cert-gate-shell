@@ -2,9 +2,7 @@
 
 set -u
 
-DEFAULT_API_BASE_URL=http://127.0.0.1:8080
-CONFIG_HOME=${XDG_CONFIG_HOME:-"$HOME/.config"}
-CONFIG_DIR=$CONFIG_HOME/cert-gate
+CONFIG_DIR=$HOME/.config/cert-gate-shell
 CONFIG_FILE=$CONFIG_DIR/config
 CA_ENDPOINT=/api/v1/ssh/certificate-authorities
 CERT_ENDPOINT=/api/v1/ssh/user-certificates
@@ -37,7 +35,7 @@ Options:
   -h, --help         Show this help.
 
 URL precedence:
-  --api-url > --set-api-url > CERT_GATE_API_URL > $CONFIG_FILE > $DEFAULT_API_BASE_URL
+  --api-url > --set-api-url > CERT_GATE_API_URL > $CONFIG_FILE
 EOF
 }
 
@@ -45,14 +43,18 @@ need_cmd() {
     command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
 }
 
-validate_api_url() {
+api_url_validation_error() {
     url=$1
 
-    [ -n "$url" ] || die "API URL cannot be empty"
+    if [ -z "$url" ]; then
+        printf '%s\n' 'API URL cannot be empty'
+        return 0
+    fi
 
     case $url in
         *[![:print:]]*|*[[:space:]]*)
-            die "API URL must not contain whitespace or control characters"
+            printf '%s\n' 'API URL must not contain whitespace or control characters'
+            return 0
             ;;
     esac
 
@@ -60,9 +62,19 @@ validate_api_url() {
         http://*|https://*)
             ;;
         *)
-            die "API URL must start with http:// or https://"
+            printf '%s\n' 'API URL must start with http:// or https://'
+            return 0
             ;;
     esac
+
+    return 1
+}
+
+validate_api_url() {
+    url=$1
+
+    error=$(api_url_validation_error "$url") || return 0
+    die "$error"
 }
 
 read_config_api_url() {
@@ -100,6 +112,42 @@ save_config_api_url() {
     printf 'Saved API URL to %s\n' "$CONFIG_FILE" >&2
 }
 
+prompt_api_url() {
+    while :; do
+        printf 'Enter server URL: ' >&2
+        IFS= read -r api_url || die "failed to read server URL"
+
+        if error=$(api_url_validation_error "$api_url"); then
+            printf 'Error: %s\n' "$error" >&2
+        else
+            printf '%s\n' "$api_url"
+            return
+        fi
+    done
+}
+
+prompt_save_api_url() {
+    url=$1
+
+    while :; do
+        printf 'Save server URL to %s? [y/N]: ' "$CONFIG_FILE" >&2
+        IFS= read -r answer || die "failed to read save choice"
+
+        case $answer in
+            y|Y|yes|YES|Yes)
+                save_config_api_url "$url"
+                return
+                ;;
+            ''|n|N|no|NO|No)
+                return
+                ;;
+            *)
+                printf 'Please answer y or n.\n' >&2
+                ;;
+        esac
+    done
+}
+
 parse_args() {
     while [ "$#" -gt 0 ]; do
         case $1 in
@@ -132,8 +180,6 @@ parse_args() {
 }
 
 resolve_api_base_url() {
-    config_api_url=$(read_config_api_url)
-
     if [ -n "$SET_API_URL_ARG" ]; then
         save_config_api_url "$SET_API_URL_ARG"
     fi
@@ -144,10 +190,12 @@ resolve_api_base_url() {
         api_url=$SET_API_URL_ARG
     elif [ -n "${CERT_GATE_API_URL:-}" ]; then
         api_url=$CERT_GATE_API_URL
-    elif [ -n "$config_api_url" ]; then
-        api_url=$config_api_url
+    elif [ -f "$CONFIG_FILE" ]; then
+        api_url=$(read_config_api_url)
+        [ -n "$api_url" ] || die "config file does not contain CERT_GATE_API_URL: $CONFIG_FILE"
     else
-        api_url=$DEFAULT_API_BASE_URL
+        api_url=$(prompt_api_url)
+        prompt_save_api_url "$api_url"
     fi
 
     validate_api_url "$api_url"
